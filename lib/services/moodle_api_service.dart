@@ -80,9 +80,40 @@ class MoodleAssignment {
 }
 
 class MoodleApiService {
-  // Configuración por defecto para conexión real con Moodle LMS
-  static String defaultBaseUrl = 'https://moodle.inicia.edu.mx';
-  static String defaultToken = '';
+  // Configuración oficial de conexión para la App Móvil
+  static String defaultBaseUrl = 'http://172.16.0.70:8080';
+  static String defaultProxyUrl = 'http://172.16.0.70:3000';
+  static String defaultToken = 'c1f7b6a010723ed65d2b749c3fdd0aac';
+
+  /// Obtiene un token de usuario Moodle mediante usuario y contraseña (POST /login/token.php)
+  static Future<String?> getUserToken({
+    required String username,
+    required String password,
+    String baseUrl = 'http://172.16.0.70:8080',
+    String service = 'moodle_mobile_app',
+  }) async {
+    try {
+      final cleanUrl = baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
+      final endpoint = Uri.parse('$cleanUrl/login/token.php');
+
+      final response = await http.post(
+        endpoint,
+        body: {
+          'username': username,
+          'password': password,
+          'service': service,
+        },
+      ).timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data is Map && data.containsKey('token')) {
+          return data['token'];
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// Conexión real a Moodle REST API (core_webservice_get_site_info)
   static Future<Map<String, dynamic>> testConnection({

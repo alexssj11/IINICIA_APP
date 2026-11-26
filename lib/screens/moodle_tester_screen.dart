@@ -14,7 +14,7 @@ class MoodleTesterScreen extends StatefulWidget {
 
 class _MoodleTesterScreenState extends State<MoodleTesterScreen> with SingleTickerProviderStateMixin {
   // Datos reales ingresados para la prueba con Moodle Docker
-  final _urlController = TextEditingController(text: 'http://192.168.1.121:3000');
+  final _urlController = TextEditingController(text: 'http://172.16.0.70:3000');
   final _tokenController = TextEditingController(text: 'c1f7b6a010723ed65d2b749c3fdd0aac');
 
   late TabController _tabController;

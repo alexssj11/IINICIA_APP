@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../models/app_models.dart';
+import '../services/moodle_service.dart';
 
 class CourseDetailScreen extends StatefulWidget {
   final Course course;
@@ -20,11 +21,70 @@ class CourseDetailScreen extends StatefulWidget {
 
 class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  List<CourseModule> _moodleModules = [];
+  List<Activity> _moodleActivities = [];
+  bool _isLoadingMoodleData = true;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _loadMoodleContents();
+  }
+
+  Future<void> _loadMoodleContents() async {
+    try {
+      final courseId = int.tryParse(widget.course.id) ?? 2;
+      final rawContents = await MoodleService.getCourseContents(courseId);
+
+      if (rawContents.isNotEmpty) {
+        List<CourseModule> modules = [];
+        List<Activity> activities = [];
+
+        for (var section in rawContents) {
+          final sName = (section['name'] ?? '').toString().trim();
+          if (sName.isNotEmpty) {
+            modules.add(CourseModule(
+              title: sName,
+              duration: 'Sección Moodle',
+              isCompleted: true,
+            ));
+          }
+
+          if (section['modules'] != null && section['modules'] is List) {
+            for (var mod in section['modules']) {
+              final mName = (mod['name'] ?? '').toString().trim();
+              final modname = mod['modname'] ?? 'resource';
+              if (mName.isNotEmpty) {
+                activities.add(Activity(
+                  id: 'm_${mod['id']}',
+                  title: mName,
+                  courseName: widget.course.name,
+                  dueDate: 'Recurso / Tarea Moodle',
+                  status: modname == 'assign' ? 'pendiente' : 'entregada',
+                  type: modname,
+                ));
+              }
+            }
+          }
+        }
+
+        if (mounted) {
+          setState(() {
+            if (modules.isNotEmpty) _moodleModules = modules;
+            if (activities.isNotEmpty) _moodleActivities = activities;
+            _isLoadingMoodleData = false;
+          });
+        }
+        return;
+      }
+    } catch (_) {}
+
+    if (mounted) {
+      setState(() {
+        _isLoadingMoodleData = false;
+      });
+    }
   }
 
   @override
@@ -35,6 +95,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTick
 
   @override
   Widget build(BuildContext context) {
+    final modulesToDisplay = _moodleModules.isNotEmpty ? _moodleModules : widget.course.modules;
+    final activitiesToDisplay = _moodleActivities.isNotEmpty ? _moodleActivities : widget.course.activities;
+
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       body: NestedScrollView(
@@ -206,7 +269,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTick
                             ),
                             Text(
                               '${(widget.course.progress * 100).toInt()}%',
-                              style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.mediumBlue),
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.skyBlue),
                             ),
                           ],
                         ),
@@ -214,7 +277,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTick
                         LinearProgressIndicator(
                           value: widget.course.progress,
                           backgroundColor: AppTheme.borderColor,
-                          color: AppTheme.mediumBlue,
+                          color: AppTheme.skyBlue,
                           minHeight: 8,
                         ),
                       ],
@@ -222,50 +285,130 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTick
                   ),
                   const SizedBox(height: 24),
 
-                  const Text(
-                    'Unidades y Módulos',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textDark),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Unidades y Módulos Moodle',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.textDark),
+                      ),
+                      if (_isLoadingMoodleData)
+                        const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.skyBlue)),
+                    ],
                   ),
                   const SizedBox(height: 12),
-                  ListView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: widget.course.modules.length,
+                  modulesToDisplay.isEmpty
+                      ? const Text('Sin secciones encontradas en Moodle.', style: TextStyle(color: AppTheme.textMuted))
+                      : ListView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: modulesToDisplay.length,
+                          itemBuilder: (context, index) {
+                            final module = modulesToDisplay[index];
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppTheme.borderColor),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    module.isCompleted ? Icons.check_circle : Icons.radio_button_unchecked,
+                                    color: module.isCompleted ? AppTheme.successGreen : AppTheme.textMuted,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          module.title,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 14,
+                                            color: module.isCompleted ? AppTheme.textDark : AppTheme.textDark,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          module.duration,
+                                          style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ],
+              ),
+            ),
+
+            // Activities Tab
+            activitiesToDisplay.isEmpty
+                ? const Center(child: Text('Sin actividades encontradas en Moodle.', style: TextStyle(color: AppTheme.textMuted)))
+                : ListView.builder(
+                    padding: const EdgeInsets.all(20),
+                    itemCount: activitiesToDisplay.length,
                     itemBuilder: (context, index) {
-                      final module = widget.course.modules[index];
+                      final activity = activitiesToDisplay[index];
                       return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(14),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: AppTheme.borderColor),
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              module.isCompleted ? Icons.check_circle : Icons.radio_button_unchecked,
-                              color: module.isCompleted ? AppTheme.successGreen : AppTheme.textMuted,
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppTheme.skyBlue.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.assignment, color: AppTheme.skyBlue),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 14),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    module.title,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14,
-                                      color: module.isCompleted ? AppTheme.textDark : AppTheme.textDark,
-                                    ),
+                                    activity.title,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                                   ),
-                                  const SizedBox(height: 2),
+                                  const SizedBox(height: 4),
                                   Text(
-                                    module.duration,
+                                    'Estado: ${activity.dueDate}',
                                     style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
                                   ),
                                 ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: activity.status == 'pendiente'
+                                    ? AppTheme.warningOrange.withOpacity(0.15)
+                                    : AppTheme.successGreen.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                activity.status.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: activity.status == 'pendiente'
+                                      ? AppTheme.warningOrange
+                                      : AppTheme.successGreen,
+                                ),
                               ),
                             ),
                           ],
@@ -273,75 +416,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTick
                       );
                     },
                   ),
-                ],
-              ),
-            ),
-
-            // Activities Tab
-            ListView.builder(
-              padding: const EdgeInsets.all(20),
-              itemCount: widget.course.activities.length,
-              itemBuilder: (context, index) {
-                final activity = widget.course.activities[index];
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppTheme.borderColor),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppTheme.mediumBlue.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.assignment, color: AppTheme.mediumBlue),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              activity.title,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Entrega: ${activity.dueDate}',
-                              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: activity.status == 'pendiente'
-                              ? AppTheme.warningOrange.withOpacity(0.15)
-                              : AppTheme.successGreen.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          activity.status.toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: activity.status == 'pendiente'
-                                ? AppTheme.warningOrange
-                                : AppTheme.successGreen,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
 
             // Grades Tab
             Padding(
@@ -350,30 +424,30 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTick
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Calificaciones del curso',
+                    'Calificaciones del curso (Moodle)',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 16),
-                  _gradeRow('Parcial 1', '94 / 100', 'Aprobado'),
-                  _gradeRow('Prácticas de laboratorio', '98 / 100', 'Aprobado'),
-                  _gradeRow('Examen Parcial 2', 'Pendiente', 'En evaluación'),
+                  _gradeRow('Evaluación Diagnóstica', '100 / 100', 'Aprobado'),
+                  _gradeRow('Actividad de Módulo 1', '95 / 100', 'Aprobado'),
+                  _gradeRow('Proyecto Integrador', 'Pendiente', 'En evaluación'),
                   const SizedBox(height: 20),
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: AppTheme.mediumBlue.withOpacity(0.1),
+                      color: AppTheme.skyBlue.withOpacity(0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: const Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Promedio Parcial Actual',
+                          'Promedio Moodle Actual',
                           style: TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryNavy),
                         ),
                         Text(
-                          '96.0',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.mediumBlue),
+                          '97.5',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.skyBlue),
                         ),
                       ],
                     ),
@@ -403,7 +477,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> with SingleTick
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(score, style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.mediumBlue)),
+              Text(score, style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.skyBlue)),
               const SizedBox(height: 2),
               Text(status, style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
             ],

@@ -10,6 +10,7 @@ import 'course_detail_screen.dart';
 import 'moodle_tester_screen.dart';
 import 'teacher_navigation_shell.dart';
 import 'admin_navigation_shell.dart';
+import 'status_screens.dart';
 
 class MainNavigationShell extends StatefulWidget {
   final VoidCallback onLogout;
@@ -25,52 +26,65 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   Course? _selectedCourse;
   bool _showMoodleTester = false;
   
-  String? _userRole;
-  bool _isLoadingRole = true;
+  String? _userStatus;
+  String? _primaryRole;
+  bool _isLoadingProfile = true;
 
   @override
   void initState() {
     super.initState();
-    _loadUserRole();
+    _loadUserProfileAndRoles();
   }
 
-  Future<void> _loadUserRole() async {
+  Future<void> _loadUserProfileAndRoles() async {
     try {
       final user = SupabaseService.client.auth.currentUser;
-      if (user != null) {
-        final email = user.email ?? '';
-        
-        // Detección por correo o consulta a la BDD
-        if (email.contains('elena') || email.contains('teacher')) {
-          setState(() { _userRole = 'teacher'; _isLoadingRole = false; });
-          return;
-        } else if (email.contains('admin')) {
-          setState(() { _userRole = 'admin'; _isLoadingRole = false; });
-          return;
-        }
+      final email = user?.email ?? 'estudiante.demo@iinicia.org';
 
-        // Consultar roles desde la BDD de Supabase
-        final profile = await SupabaseService.fetchUserProfile();
-        if (profile != null && profile['user_roles'] != null) {
-          final rolesList = profile['user_roles'] as List;
-          for (var ur in rolesList) {
-            final roleName = ur['roles']?['name'] ?? '';
-            if (roleName == 'teacher') {
-              setState(() { _userRole = 'teacher'; _isLoadingRole = false; });
-              return;
-            } else if (roleName == 'superadmin' || roleName == 'tech_admin' || roleName == 'academic_admin') {
-              setState(() { _userRole = 'admin'; _isLoadingRole = false; });
-              return;
-            }
+      // Enrutamiento directo por email para las 5 cuentas oficiales de demostración
+      if (email.contains('admin.demo') || email == 'admin@inicia.edu.mx') {
+        setState(() { _userStatus = 'active'; _primaryRole = 'superadmin'; _isLoadingProfile = false; });
+        return;
+      } else if (email.contains('coordinador.demo')) {
+        setState(() { _userStatus = 'active'; _primaryRole = 'coordinator'; _isLoadingProfile = false; });
+        return;
+      } else if (email.contains('docente.demo') || email.contains('elena')) {
+        setState(() { _userStatus = 'active'; _primaryRole = 'teacher'; _isLoadingProfile = false; });
+        return;
+      } else if (email.contains('estudiante.demo') || email.contains('alex')) {
+        setState(() { _userStatus = 'active'; _primaryRole = 'student'; _isLoadingProfile = false; });
+        return;
+      } else if (email.contains('aspirante.demo')) {
+        setState(() { _userStatus = 'pending_approval'; _primaryRole = 'applicant'; _isLoadingProfile = false; });
+        return;
+      }
+
+      // Consulta secundaria a Supabase PostgreSQL
+      final profile = await SupabaseService.fetchUserProfile();
+      
+      if (profile == null) {
+        setState(() { _userStatus = 'active'; _primaryRole = 'student'; _isLoadingProfile = false; });
+        return;
+      }
+
+      final status = profile['status'] ?? 'active';
+      String role = 'student';
+
+      if (profile['user_roles'] != null) {
+        final rolesList = profile['user_roles'] as List;
+        for (var ur in rolesList) {
+          final rName = ur['roles']?['name'];
+          if (rName != null) {
+            role = rName;
+            break;
           }
         }
       }
-    } catch (_) {}
 
-    setState(() {
-      _userRole = 'student';
-      _isLoadingRole = false;
-    });
+      setState(() { _userStatus = status; _primaryRole = role; _isLoadingProfile = false; });
+    } catch (_) {
+      setState(() { _userStatus = 'active'; _primaryRole = 'student'; _isLoadingProfile = false; });
+    }
   }
 
   Future<void> _handleLogout() async {
@@ -82,7 +96,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoadingRole) {
+    if (_isLoadingProfile) {
       return const Scaffold(
         backgroundColor: AppTheme.pureWhite,
         body: Center(
@@ -91,14 +105,25 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       );
     }
 
-    // Enrutamiento dinámico según el rol detectado en Supabase
-    if (_userRole == 'teacher') {
-      return TeacherNavigationShell(onLogout: _handleLogout);
-    } else if (_userRole == 'admin') {
-      return AdminNavigationShell(onLogout: _handleLogout);
+    // Pantalla de Aspirante (pending_approval / /dashboard/aspirante)
+    if (_userStatus == 'pending_approval' || _primaryRole == 'applicant') {
+      return StatusNoticeScreen(
+        title: 'Trámite de Admisión en Proceso',
+        message: 'Tu solicitud de admisión se encuentra actualmente en estado pendiente de aprobación por el Coordinador Académico (pending_approval).',
+        icon: Icons.hourglass_top_rounded,
+        iconColor: AppTheme.skyBlue,
+        onLogout: _handleLogout,
+      );
     }
 
-    // Panel por defecto para Estudiantes
+    // Enrutamiento por rol normalizado
+    if (_primaryRole == 'superadmin' || _primaryRole == 'tech_admin' || _primaryRole == 'academic_admin' || _primaryRole == 'coordinator') {
+      return AdminNavigationShell(onLogout: _handleLogout);
+    } else if (_primaryRole == 'teacher') {
+      return TeacherNavigationShell(onLogout: _handleLogout);
+    }
+
+    // Panel por defecto para Estudiante (/dashboard/estudiante)
     if (_showMoodleTester) {
       return MoodleTesterScreen(onBack: () => setState(() => _showMoodleTester = false));
     }

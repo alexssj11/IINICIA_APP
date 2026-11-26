@@ -6,7 +6,7 @@ import urllib.parse
 
 # Cargar configuración desde .env o valores por defecto
 ENV_PATH = os.path.join(os.path.dirname(__file__), '.env')
-MOODLE_URL = "http://192.168.1.121:8080/webservice/rest/server.php"
+MOODLE_URL = "http://172.16.0.70:8080/webservice/rest/server.php"
 MOODLE_TOKEN = "c1f7b6a010723ed65d2b749c3fdd0aac"
 PORT = 3000
 
@@ -91,6 +91,6 @@ if __name__ == '__main__':
     print(f"==================================================")
     print(f" IINICIA Moodle Proxy corriendo en puerto {PORT}")
     print(f" Destino Moodle: {MOODLE_URL}")
-    print(f" Accesible desde Android en: http://192.168.1.121:{PORT}")
+    print(f" Accesible desde Android en: http://172.16.0.70:{PORT}")
     print(f"==================================================")
     httpd.serve_forever()
